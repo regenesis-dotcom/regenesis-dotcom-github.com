@@ -206,6 +206,35 @@ function visibleFrame() {
   return [CX - hw, CY - hh, 2 * hw, 2 * hh];
 }
 
+/** A line fainter than this (its opacity times its depth tone) does not count toward the figure's visible body. */
+const READ = 0.25;
+
+/**
+ * The figure's visible top and bottom at rest, in drawing units: where its lines are bright enough to read, over
+ * the fibres' whole flow. The faint backs of the tori fall outside, as they do to the eye.
+ */
+function bodyExtent() {
+  let [y0, y1] = [Infinity, -Infinity];
+  const pitch = REST_PITCH + LOOK;
+  for (let s = 0; s < 6; s++) {
+    const t = (s / 6) * (CROSS / FIBRES);
+    for (const loop of LOOPS) {
+      for (let i = 0; i < FIBRES; i++) {
+        const share = shareAt(i, t);
+        const opacity = envelope(share);
+        for (const p of fibre(loop.eta, loop.from + loop.span * share)) {
+          const [, y, z] = project(p, REST_YAW, pitch);
+          const tone = loop.tone[0] + (loop.tone[1] - loop.tone[0]) * clamp01((z + DEPTH) / (2 * DEPTH));
+          if (opacity * tone < READ) continue;
+          y0 = Math.min(y0, y);
+          y1 = Math.max(y1, y);
+        }
+      }
+    }
+  }
+  return [y0, y1];
+}
+
 /* ------------------------------------------------------------------ rotor */
 /*
  * Drag-to-rotate with inertia and a way home: on release the last velocity carries on and decays while the pose
@@ -287,12 +316,35 @@ function mount(host) {
   host.append(svg);
 
   // The title is sized against the figure (site.css, h1): publish the figure's drawn width, the box's width or its
-  // height times the drawing's aspect, whichever binds.
+  // height times the drawing's aspect, whichever binds. Then centre the figure's visible body (bodyExtent) between
+  // the title and the line below, as the eye measures it: the faint backs of the tori make the drawing's top look
+  // lower than it is, and the footer's block is taller than the title. Positions come from offsets, which the
+  // intro's translate does not move, and the shift goes on the SVG alone, so the layout is left as it was.
   const aspect = frame[2] / frame[3];
-  new ResizeObserver(([entry]) => {
-    const { width, height } = entry.contentRect;
-    document.documentElement.style.setProperty("--hopf-w", `${Math.min(width, height * aspect).toFixed(1)}px`);
-  }).observe(host);
+  const body = bodyExtent();
+  const title = document.querySelector("h1");
+  const lede = document.querySelector("footer > :first-child");
+  const top = (el) => {
+    let y = 0;
+    for (let e = el; e; e = e.offsetParent) y += e.offsetTop;
+    return y;
+  };
+  const fit = () => {
+    const width = host.clientWidth;
+    const height = host.clientHeight;
+    const drawnW = Math.min(width, height * aspect);
+    const drawnH = drawnW / aspect;
+    document.documentElement.style.setProperty("--hopf-w", `${drawnW.toFixed(1)}px`);
+    if (!title || !lede) return;
+    const figTop = top(host) + (height - drawnH) / 2;
+    const scale = drawnH / frame[3];
+    const above = figTop + (body[0] - frame[1]) * scale - (top(title) + title.offsetHeight);
+    const below = top(lede) - (figTop + (body[1] - frame[1]) * scale);
+    svg.style.translate = `0 ${((below - above) / 2).toFixed(1)}px`;
+  };
+  new ResizeObserver(fit).observe(host);
+  // The display face loads after first layout and changes the title's height.
+  document.fonts?.ready.then(fit);
 
   const paint = (yaw, pitch, t) => {
     const p = pose(yaw, pitch, t);
