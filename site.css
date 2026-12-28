@@ -1,6 +1,8 @@
 /*
- * Regenesis Capital, one screen: the wordmark over a hairline, the Hopf fibration, one sentence and an address.
- * Tokens from rcap-showcase (src/app/globals.css): black ground, ink #f4f4f2, one emerald accent, Suisse Intl Light.
+ * Regenesis Capital, one screen on one vertical axis: the wordmark above, the Hopf fibration centred on its core,
+ * one sentence and an address below. The top and bottom bands are the same height, so the figure sits at the
+ * viewport's centre. Tokens from rcap-showcase (src/app/globals.css): black ground, ink #f4f4f2, one emerald
+ * accent, Suisse Intl Light.
  */
 
 @font-face {
@@ -16,11 +18,12 @@
   --fg: #f4f4f2;
   /* 8.4:1 on black: secondary copy. */
   --muted: #a3a3a0;
-  --hair: rgb(244 244 242 / 14%);
   --hair-strong: rgb(244 244 242 / 30%);
   --accent: #10b981;
   --gutter: clamp(1rem, 0.35rem + 2.8vw, 3.5rem);
-  --header-h: 4.5rem;
+  /* The top and bottom bands, and their inset from the viewport's edge. */
+  --band: 6.5rem;
+  --inset: 1.75rem;
   --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
   color-scheme: dark;
 }
@@ -44,7 +47,7 @@ body {
   margin: 0;
   min-height: 100svh;
   display: grid;
-  grid-template-rows: auto minmax(18rem, 1fr) auto;
+  grid-template-rows: var(--band) minmax(18rem, 1fr) var(--band);
   padding-inline: var(--gutter);
   font: 300 1rem/1.5 "Suisse Intl", "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
@@ -62,15 +65,15 @@ body {
 /* ------------------------------------------------------------- header */
 
 header {
-  height: var(--header-h);
   display: flex;
-  align-items: center;
-  border-bottom: 1px solid var(--hair);
+  justify-content: center;
+  padding-top: var(--inset);
 }
 
 h1 {
   margin: 0;
   font-size: 1.0625rem;
+  line-height: 1.5;
   font-weight: 300;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -86,7 +89,7 @@ main {
 /* The figure's box: the SVG fills it, it can be dragged, vertical swipes stay with the page. */
 .hopf {
   position: absolute;
-  inset: 4svh 0;
+  inset: 2svh 0;
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
@@ -114,19 +117,20 @@ main {
 
 footer {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 1.5rem 3rem;
-  padding-block: 1.5rem 1.75rem;
-  font-size: 0.8125rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  padding-bottom: var(--inset);
+  font-size: 0.9375rem;
   line-height: 1.5;
+  text-align: center;
 }
 
 footer p {
   margin: 0;
-  max-width: 24rem;
   color: var(--muted);
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 footer a {
@@ -143,12 +147,6 @@ footer a:hover {
   text-decoration-color: currentColor;
 }
 
-@media (max-width: 40rem) {
-  footer {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-}
 
 /* ------------------------------------------------------------- intro */
 /* Plays once on load from CSS: the figure first, then the words on the beat. */

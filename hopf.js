@@ -179,7 +179,7 @@ function pose(yaw, look, t) {
   };
 }
 
-/** The visible extent [x, y, width, height] over the sway's whole range and the fibres' whole flow. */
+/** The window [x, y, width, height] holding the visible extent over the sway's whole range and the fibres' whole flow. */
 function visibleFrame() {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   const pitch = REST_PITCH + LOOK;
@@ -203,7 +203,11 @@ function visibleFrame() {
     }
   }
   const pad = Math.max(x1 - x0, y1 - y0) * MARGIN;
-  return [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad];
+  // Centred on the object's centre, not on its extent: the faint left petals widen the extent, and centring on it
+  // set the bright tori about 8% of the figure's width right of the page's axis.
+  const hw = Math.max(CX - x0, x1 - CX) + pad;
+  const hh = Math.max(CY - y0, y1 - CY) + pad;
+  return [CX - hw, CY - hh, 2 * hw, 2 * hh];
 }
 
 /* ------------------------------------------------------------------ rotor */
