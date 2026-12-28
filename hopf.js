@@ -11,9 +11,9 @@
  * Fibre over base (η, φ): z1 = e^{i(t+φ)} sin η, z2 = e^{it} cos η in S³ ⊂ C², projected stereographically
  * from (0, 0, 0, 1) to R³.
  *
- * Motion: it turns without end about the vertical. A drag (mouse or touch, both axes) turns it by hand; let go and
- * the throw settles back into the turn, in the direction it was last turned, while the tilt drifts home. Arrow
- * keys push it when focused. Reduced motion: still, but draggable.
+ * Motion: it turns without end about the vertical, the way its fibres flow. A drag (mouse or touch, both axes)
+ * turns it by hand; let go and the throw settles back into the turn while the tilt drifts home. Arrow keys push
+ * it when focused. Reduced motion: still, but draggable.
  */
 
 const TAU = Math.PI * 2;
@@ -215,8 +215,12 @@ function visibleFrame() {
 const DRAG = 0.005;
 /** Half-life of a throw's excess over the turn, ms. */
 const HALF_LIFE = 260;
-/** The turn about the vertical, radians per ms: once round in 80 s. */
-const SPIN = TAU / 80000;
+/**
+ * The turn about the vertical, radians per ms: once round in 80 s. Negative, the way the fibres flow (on screen a
+ * fibre at φ sits at φ − yaw, and the flow raises φ): turned the other way, at nearly the flow's rate, the two
+ * cancelled and the fibres stood still while only the ribbons' edges crept.
+ */
+const SPIN = -TAU / 80000;
 /** Half-life of the tilt's drift back to rest once let go, ms. */
 const TILT_HOME = 2000;
 const PITCH_MIN = -0.9;
@@ -228,12 +232,11 @@ const CLICK_SLOP = 5;
 
 const clampPitch = (p) => Math.min(PITCH_MAX, Math.max(PITCH_MIN, p));
 
-/** Advances by dt ms: the yaw velocity decays toward the turn `spin` (in the rotor's direction), the pitch velocity to zero. */
+/** Advances by dt ms: the yaw velocity decays toward the turn `spin`, the pitch velocity to zero. */
 function step(r, dt, spin) {
   if (r.dragging) return;
   const decay = 0.5 ** (dt / HALF_LIFE);
-  const turn = spin * r.dir;
-  r.vYaw = turn + (r.vYaw - turn) * decay;
+  r.vYaw = spin + (r.vYaw - spin) * decay;
   r.vPitch *= decay;
   r.yaw += r.vYaw * dt;
   r.pitch = clampPitch(r.pitch + r.vPitch * dt);
@@ -307,7 +310,7 @@ function mount(host) {
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const spin = reduced ? 0 : SPIN;
-  const rotor = { yaw: REST_YAW, pitch: REST_PITCH, vYaw: spin, vPitch: 0, dir: 1, dragging: false, lastMove: 0 };
+  const rotor = { yaw: REST_YAW, pitch: REST_PITCH, vYaw: spin, vPitch: 0, dragging: false, lastMove: 0 };
   let shownYaw = REST_YAW;
   let shownPitch = REST_PITCH;
   let clock = 0;
@@ -374,8 +377,6 @@ function mount(host) {
     pointer = null;
     host.removeAttribute("data-dragging");
     rotor.dragging = false;
-    // The turn carries on the way the drag went.
-    if (rotor.vYaw) rotor.dir = Math.sign(rotor.vYaw);
     // A pause before letting go means no throw: the turn picks up from rest.
     if (e.timeStamp - rotor.lastMove > 80) rotor.vYaw = rotor.vPitch = 0;
     kick();
@@ -387,7 +388,6 @@ function mount(host) {
     if (!dir) return;
     e.preventDefault();
     rotor.vYaw += dir[0] * KEY_SPIN;
-    if (dir[0]) rotor.dir = dir[0];
     rotor.vPitch += dir[1] * KEY_SPIN * 0.5;
     kick();
   });
