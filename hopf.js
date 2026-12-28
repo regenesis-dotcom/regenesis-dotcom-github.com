@@ -286,6 +286,14 @@ function mount(host) {
   svg.append(defs, core, ...fibres);
   host.append(svg);
 
+  // The title is sized against the figure (site.css, h1): publish the figure's drawn width, the box's width or its
+  // height times the drawing's aspect, whichever binds.
+  const aspect = frame[2] / frame[3];
+  new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    document.documentElement.style.setProperty("--hopf-w", `${Math.min(width, height * aspect).toFixed(1)}px`);
+  }).observe(host);
+
   const paint = (yaw, pitch, t) => {
     const p = pose(yaw, pitch, t);
     setGrad(grads[0], p.coreGrad);

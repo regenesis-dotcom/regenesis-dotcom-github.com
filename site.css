@@ -21,8 +21,9 @@
   --hair-strong: rgb(244 244 242 / 30%);
   --accent: #10b981;
   --gutter: clamp(1rem, 0.35rem + 2.8vw, 3.5rem);
-  /* The top and bottom bands, and their inset from the viewport's edge. */
-  --band: 6.5rem;
+  /* The top and bottom bands, and their inset from the viewport's edge. The bands grow on tall screens, where the
+     figure, and the title with it, grows. */
+  --band: max(6.5rem, 9svh);
   --inset: 1.75rem;
   --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
   color-scheme: dark;
@@ -70,12 +71,16 @@ header {
   padding-top: var(--inset);
 }
 
+/*
+ * The title keeps one proportion to the figure on every screen: 4.8% of its drawn width (--hopf-w, written by
+ * hopf.js), about 36px at 1440×900. The fallback is that size, for the frame before the script runs.
+ */
 h1 {
   margin: 0;
-  font-size: 1.0625rem;
-  line-height: 1.5;
+  font-size: calc(var(--hopf-w, 46rem) * 0.048);
+  line-height: 1.12;
   font-weight: 300;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   white-space: nowrap;
 }
 
