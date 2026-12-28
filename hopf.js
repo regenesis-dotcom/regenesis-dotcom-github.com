@@ -11,9 +11,9 @@
  * Fibre over base (η, φ): z1 = e^{i(t+φ)} sin η, z2 = e^{it} cos η in S³ ⊂ C², projected stereographically
  * from (0, 0, 0, 1) to R³.
  *
- * Interaction: drag with inertia (mouse turns both axes, touch turns about the vertical only, so vertical swipes
- * stay with the page), arrow keys when focused, double-click to come back to rest; left alone it sways gently
- * round its resting pose. Reduced motion: still, but draggable.
+ * Motion: it turns without end about the vertical. A drag (mouse or touch, both axes) turns it by hand; let go and
+ * the throw settles back into the turn, in the direction it was last turned, while the tilt drifts home. Arrow
+ * keys push it when focused. Reduced motion: still, but draggable.
  */
 
 const TAU = Math.PI * 2;
@@ -125,11 +125,6 @@ const REST_YAW = 0.748;
 const REST_PITCH = 0.32;
 /** Extra tilt toward the viewer on top of the rotor's. */
 const LOOK = 0.59;
-/** The idle: a sway of yaw only, ±15° round the resting pose, once every 20 s, shaped as a smoothed triangle wave. */
-const SWAY_YAW = (15 * Math.PI) / 180;
-const SWAY_PERIOD = 20;
-const SWAY_SHARPNESS = 0.97;
-const sway = (t) => (SWAY_YAW * Math.asin(SWAY_SHARPNESS * Math.sin((TAU * t) / SWAY_PERIOD))) / Math.asin(SWAY_SHARPNESS);
 /** A fibre fainter than this is not counted in the figure's visible extent. */
 const SEEN = 0.12;
 /** Room round the visible extent, as a share of its larger side. */
@@ -179,12 +174,12 @@ function pose(yaw, look, t) {
   };
 }
 
-/** The window [x, y, width, height] holding the visible extent over the sway's whole range and the fibres' whole flow. */
+/** The window [x, y, width, height] holding the visible extent over a whole turn and the fibres' whole flow. */
 function visibleFrame() {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   const pitch = REST_PITCH + LOOK;
-  for (let a = -1; a <= 1; a += 0.125) {
-    const yaw = REST_YAW + a * SWAY_YAW;
+  for (let a = 0; a < 48; a++) {
+    const yaw = (a / 48) * TAU;
     for (let s = 0; s < 6; s++) {
       const t = (s / 6) * (CROSS / FIBRES);
       for (const loop of LOOPS) {
@@ -211,12 +206,19 @@ function visibleFrame() {
 }
 
 /* ------------------------------------------------------------------ rotor */
-/* Drag-to-rotate with inertia: on release the last velocity carries on and decays. Pitch is clamped so it never flips. */
+/*
+ * Drag-to-rotate with inertia over an endless turn: on release the last velocity carries on and decays into the
+ * turn, never to a standstill. Pitch is clamped so it never flips.
+ */
 
 /** Radians per CSS pixel of drag. */
 const DRAG = 0.005;
-/** Velocity half-life after release, ms. */
+/** Half-life of a throw's excess over the turn, ms. */
 const HALF_LIFE = 260;
+/** The turn about the vertical, radians per ms: once round in 80 s. */
+const SPIN = TAU / 80000;
+/** Half-life of the tilt's drift back to rest once let go, ms. */
+const TILT_HOME = 2000;
 const PITCH_MIN = -0.9;
 const PITCH_MAX = 0.9;
 /** Half-life of the shown pose easing toward its target, ms. */
@@ -226,15 +228,16 @@ const CLICK_SLOP = 5;
 
 const clampPitch = (p) => Math.min(PITCH_MAX, Math.max(PITCH_MIN, p));
 
-/** Advances by dt ms. Returns true while still coasting. */
-function step(r, dt) {
-  if (r.dragging) return true;
+/** Advances by dt ms: the yaw velocity decays toward the turn `spin` (in the rotor's direction), the pitch velocity to zero. */
+function step(r, dt, spin) {
+  if (r.dragging) return;
   const decay = 0.5 ** (dt / HALF_LIFE);
+  const turn = spin * r.dir;
+  r.vYaw = turn + (r.vYaw - turn) * decay;
+  r.vPitch *= decay;
   r.yaw += r.vYaw * dt;
   r.pitch = clampPitch(r.pitch + r.vPitch * dt);
-  r.vYaw = Math.abs(r.vYaw * decay) < 1e-6 ? 0 : r.vYaw * decay;
-  r.vPitch = Math.abs(r.vPitch * decay) < 1e-6 ? 0 : r.vPitch * decay;
-  return r.vYaw !== 0 || r.vPitch !== 0;
+  r.pitch += (REST_PITCH - r.pitch) * (1 - 0.5 ** (dt / TILT_HOME));
 }
 
 /* ------------------------------------------------------------------ stage */
@@ -295,34 +298,32 @@ function mount(host) {
   };
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const rotor = { yaw: REST_YAW, pitch: REST_PITCH, vYaw: 0, vPitch: 0, dragging: false, lastMove: 0 };
+  const spin = reduced ? 0 : SPIN;
+  const rotor = { yaw: REST_YAW, pitch: REST_PITCH, vYaw: spin, vPitch: 0, dir: 1, dragging: false, lastMove: 0 };
   let shownYaw = REST_YAW;
   let shownPitch = REST_PITCH;
   let clock = 0;
   let last = performance.now();
   let raf = 0;
-  let resetting = false;
   let pointer = null;
 
   const update = (now) => {
     const dt = Math.min(64, now - last);
     last = now;
-    let moving = step(rotor, dt);
-    if (resetting) {
-      const k = 1 - 0.5 ** (dt / 110);
-      const turn = Math.atan2(Math.sin(REST_YAW - rotor.yaw), Math.cos(REST_YAW - rotor.yaw));
-      rotor.yaw += turn * k;
-      rotor.pitch += (REST_PITCH - rotor.pitch) * k;
-      resetting = Math.abs(turn) > 1e-3 || Math.abs(REST_PITCH - rotor.pitch) > 1e-3;
-      moving = true;
-    }
+    step(rotor, dt, spin);
     const k = 1 - 0.5 ** (dt / EASE_MS);
     shownYaw += (rotor.yaw - shownYaw) * k;
     shownPitch += (rotor.pitch - shownPitch) * k;
     if (!reduced) clock += dt / 1000;
-    // The sway is added after the easing, so it runs exactly as given from the first frame.
-    paint(shownYaw + sway(clock), shownPitch, clock);
-    return moving || !reduced || Math.abs(rotor.yaw - shownYaw) > 1e-4 || Math.abs(rotor.pitch - shownPitch) > 1e-4;
+    paint(shownYaw, shownPitch, clock);
+    // Under reduced motion the loop sleeps once a drag has settled; otherwise it never does.
+    return (
+      !reduced ||
+      rotor.dragging ||
+      Math.abs(rotor.vYaw) + Math.abs(rotor.vPitch) > 1e-6 ||
+      Math.abs(REST_PITCH - rotor.pitch) > 1e-4 ||
+      Math.abs(rotor.yaw - shownYaw) + Math.abs(rotor.pitch - shownPitch) > 1e-4
+    );
   };
   const loop = (now) => {
     raf = 0;
@@ -336,16 +337,15 @@ function mount(host) {
 
   host.addEventListener("pointerdown", (e) => {
     if (pointer || (e.pointerType === "mouse" && e.button !== 0)) return;
-    pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, touch: e.pointerType !== "mouse" };
+    pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
     host.setPointerCapture(e.pointerId);
-    resetting = false;
     Object.assign(rotor, { dragging: true, vYaw: 0, vPitch: 0, lastMove: e.timeStamp });
     kick();
   });
   host.addEventListener("pointermove", (e) => {
     if (!pointer || e.pointerId !== pointer.id) return;
     const dx = e.clientX - pointer.x;
-    const dy = pointer.touch ? 0 : e.clientY - pointer.y;
+    const dy = e.clientY - pointer.y;
     pointer.moved += Math.abs(dx) + Math.abs(dy);
     if (pointer.moved > CLICK_SLOP) host.setAttribute("data-dragging", "");
     const dYaw = dx * DRAG;
@@ -366,22 +366,20 @@ function mount(host) {
     pointer = null;
     host.removeAttribute("data-dragging");
     rotor.dragging = false;
-    // A pause before letting go means no throw.
+    // The turn carries on the way the drag went.
+    if (rotor.vYaw) rotor.dir = Math.sign(rotor.vYaw);
+    // A pause before letting go means no throw: the turn picks up from rest.
     if (e.timeStamp - rotor.lastMove > 80) rotor.vYaw = rotor.vPitch = 0;
     kick();
   };
   host.addEventListener("pointerup", up);
   host.addEventListener("pointercancel", up);
-  host.addEventListener("dblclick", () => {
-    rotor.vYaw = rotor.vPitch = 0;
-    resetting = true;
-    kick();
-  });
   host.addEventListener("keydown", (e) => {
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!dir) return;
     e.preventDefault();
     rotor.vYaw += dir[0] * KEY_SPIN;
+    if (dir[0]) rotor.dir = dir[0];
     rotor.vPitch += dir[1] * KEY_SPIN * 0.5;
     kick();
   });
