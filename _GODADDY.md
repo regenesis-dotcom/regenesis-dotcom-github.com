@@ -14,6 +14,15 @@ Jekyll, which skips such files); it is still readable in the public GitHub repos
   through GoDaddy ("Email & Office").
 - `regenesisventures.com` currently points at GitHub Pages and must stop doing so. Its email is a separate
   Microsoft 365 setup and must keep working.
+- `regenesis-ventures.com` (with a hyphen) is a third domain at GoDaddy, carrying a GoDaddy Website Builder page
+  ("Regenesis Ventures", French "coming soon" text). It is what search engines show for "Regenesis Ventures".
+
+## Status (28 Dec 2026)
+
+- Task 1: done. `regenesis-capital.com` serves the site over HTTPS.
+- Task 2: done, option A. `regenesisventures.com` (and `www`) 301-redirects to `https://regenesis-capital.com/`.
+- Task 3: not confirmed. Check whether `info@regenesis-capital.com` exists before redoing it.
+- Tasks 4 and 5: to do.
 
 ## Rules
 
@@ -87,8 +96,45 @@ Microsoft 365 for `regenesis-capital.com` is managed through GoDaddy.
 Check: the human sends a test email from another address to `info@regenesis-capital.com` and it arrives where
 intended.
 
+## Task 4: redirect regenesis-ventures.com to regenesis-capital.com
+
+The aim: every visit and every search engine following `regenesis-ventures.com` lands on
+`https://regenesis-capital.com/` through a permanent (301) redirect, as `regenesisventures.com` already does.
+
+1. GoDaddy → My Products → find the **Website Builder** (or "Websites + Marketing" / "Airo") site attached to
+   `regenesis-ventures.com`. Ask the human before changing it: the site must stop being published on this domain
+   (unpublish it, or disconnect the domain from it). Do not cancel or delete any paid product without an explicit
+   yes; unpublishing is enough.
+2. GoDaddy → My Products → `regenesis-ventures.com` → DNS → **Forwarding**: forward `regenesis-ventures.com` to
+   `https://regenesis-capital.com`, type **Permanent (301)**, "Forward only" (no masking). If GoDaddy offers to
+   forward `www` too, accept.
+3. Leave every MX and TXT record as it is.
+
+Check: `https://dns.google/resolve?name=regenesis-ventures.com&type=A` no longer lists `76.223.105.230` or
+`13.248.243.5` (the Website Builder), and opening `http://regenesis-ventures.com` in a new private window ends on
+`https://regenesis-capital.com/`. Changes can take up to an hour.
+
+## Task 5: verify regenesis-capital.com with Google and Bing
+
+This lets the owner see how the site appears in search and submit its sitemap. The human needs a Google account
+and a Microsoft account; each service gives a verification value that the agent cannot invent.
+
+1. With the human: open `https://search.google.com/search-console`, add a **Domain** property for
+   `regenesis-capital.com`. Google shows a TXT record value starting `google-site-verification=`.
+2. GoDaddy → `regenesis-capital.com` → DNS → **Add** a `TXT` record, name `@`, value exactly as Google shows it.
+   Add it as a new record: do not edit or replace the existing TXT records (`MS=…`, `v=spf1…`).
+3. Back in Search Console, press **Verify** (it can take a few minutes). Then Sitemaps → submit
+   `https://regenesis-capital.com/sitemap.xml`, and URL inspection → `https://regenesis-capital.com/` →
+   **Request indexing**.
+4. With the human: open `https://www.bing.com/webmasters`, choose **Import from Google Search Console** (no extra DNS
+   record needed). If import is not offered, Bing gives its own TXT or CNAME value; add it the same way as step 2.
+   Submit the same sitemap there. Bing also feeds ChatGPT search and Copilot.
+
+Check: both consoles show the domain as verified and the sitemap as "Success" (or "Pending" on the first day).
+
 ## Report back
 
 Write a short report for Lys covering: the exact DNS records now on both domains (copy them from the DNS page),
-which option was chosen for `regenesisventures.com`, how `info@` was created and who receives its mail, the results
-of the checks above, and anything skipped or left for a human.
+which option was chosen for `regenesisventures.com`, how `info@` was created and who receives its mail, what was done
+with the Website Builder site on `regenesis-ventures.com`, whether Google and Bing verified the domain, the results of
+the checks above, and anything skipped or left for a human.

@@ -1,0 +1,4 @@
+# GitHub Pages (Jekyll) build. The site is the root's static files; the old Next.js draft stays in the repository
+# but is not published, so search engines never index it.
+exclude:
+  - regenesis-capital-next
