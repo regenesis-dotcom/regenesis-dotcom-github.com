@@ -1,0 +1,391 @@
+/*
+ * The Hopf fibration, ported from rcap-showcase (src/components/hopf: instrument.ts, fibration.ts, rotor.ts,
+ * stage.tsx) to one plain module, no framework.
+ *
+ * The 3-sphere is filled entirely by circles (fibres), one over each point of an ordinary sphere, and any two
+ * fibres are linked. The fibres over a circle of latitude fill a torus; three latitudes give three nested tori,
+ * the three loops (organism, society, civilisation), one inside the other and each linked through the others.
+ * Each torus is drawn as an open ribbon of fibres that flow: a fibre is born at one edge, crosses, and dissolves
+ * at the other. Fibres project to true circles, so each gets an exact depth gradient (back dim, front bright).
+ *
+ * Fibre over base (η, φ): z1 = e^{i(t+φ)} sin η, z2 = e^{it} cos η in S³ ⊂ C², projected stereographically
+ * from (0, 0, 0, 1) to R³.
+ *
+ * Interaction: drag with inertia (mouse turns both axes, touch turns about the vertical only, so vertical swipes
+ * stay with the page), arrow keys when focused, double-click to come back to rest; left alone it sways gently
+ * round its resting pose. Reduced motion: still, but draggable.
+ */
+
+const TAU = Math.PI * 2;
+
+/* ------------------------------------------------------------ drawing kit */
+
+/** The object's centre and the drawing units per world unit. */
+const CX = 360;
+const CY = 380;
+const R = 300;
+/** Half the depth range every tone ramp spans, in world units. */
+const DEPTH = 1;
+
+const f = (n) => n.toFixed(1);
+const clamp01 = (t) => Math.min(1, Math.max(0, t));
+const smooth = (t) => t * t * (3 - 2 * t);
+
+/** Turn by yaw about the vertical, tilt by pitch toward the viewer, project: screen x, y and depth. */
+function project([x, y, z], yaw, pitch) {
+  const x1 = x * Math.cos(yaw) + z * Math.sin(yaw);
+  const z1 = -x * Math.sin(yaw) + z * Math.cos(yaw);
+  const y2 = y * Math.cos(pitch) - z1 * Math.sin(pitch);
+  const z2 = y * Math.sin(pitch) + z1 * Math.cos(pitch);
+  return [CX + x1 * R, CY - y2 * R, z2];
+}
+
+function path(points, closed = false) {
+  let d = "";
+  for (let k = 0; k < points.length; k++) d += `${k ? "L" : "M"}${f(points[k][0])} ${f(points[k][1])}`;
+  return closed ? `${d}Z` : d;
+}
+
+function circle(c, u, v, samples) {
+  const out = [];
+  for (let k = 0; k <= samples; k++) {
+    const t = (TAU * k) / samples;
+    const a = Math.cos(t);
+    const b = Math.sin(t);
+    out.push([c[0] + u[0] * a + v[0] * b, c[1] + u[1] * a + v[1] * b, c[2] + u[2] * a + v[2] * b]);
+  }
+  return out;
+}
+
+/**
+ * The exact depth gradient of a planar circle (centre c, radius vectors u, v) at a pose, spanning depth −DEPTH to
+ * +DEPTH, written as det·n/|n|² so it stays finite as the circle turns edge-on. Face-on it has one depth, and the
+ * gradient is stretched so the circle sits at that depth's tone.
+ */
+function planarGrad(c, u, v, yaw, pitch) {
+  const C = project(c, yaw, pitch);
+  const U = project([c[0] + u[0], c[1] + u[1], c[2] + u[2]], yaw, pitch);
+  const V = project([c[0] + v[0], c[1] + v[1], c[2] + v[2]], yaw, pitch);
+  const [ux, uy, uz] = [U[0] - C[0], U[1] - C[1], U[2] - C[2]];
+  const [vx, vy, vz] = [V[0] - C[0], V[1] - C[1], V[2] - C[2]];
+  const det = ux * vy - uy * vx;
+  const nx = uz * vy - uy * vz;
+  const ny = ux * vz - uz * vx;
+  const n2 = nx * nx + ny * ny;
+  if (n2 < 1e-9) {
+    const t = clamp01((C[2] + DEPTH) / (2 * DEPTH));
+    return [C[0], C[1] - 2e5 * t, C[0], C[1] + 2e5 * (1 - t)];
+  }
+  const s0 = -DEPTH - C[2];
+  const s1 = DEPTH - C[2];
+  return [C[0] + (s0 * det * nx) / n2, C[1] + (s0 * det * ny) / n2, C[0] + (s1 * det * nx) / n2, C[1] + (s1 * det * ny) / n2];
+}
+
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+/** The circle through three points: its centre and two orthogonal radius vectors (u toward a). */
+function circleThrough(a, b, c) {
+  const ab = minus(b, a);
+  const ac = minus(c, a);
+  const n = cross(ab, ac);
+  const n2 = dot(n, n);
+  const t = cross(n, ab);
+  const s = cross(ac, n);
+  const k1 = dot(ac, ac) / (2 * n2);
+  const k2 = dot(ab, ab) / (2 * n2);
+  const centre = [a[0] + t[0] * k1 + s[0] * k2, a[1] + t[1] * k1 + s[1] * k2, a[2] + t[2] * k1 + s[2] * k2];
+  const u = minus(a, centre);
+  const nn = Math.sqrt(n2);
+  const v = cross([n[0] / nn, n[1] / nn, n[2] / nn], u);
+  return { c: centre, u, v };
+}
+
+/* -------------------------------------------------------------- fibration */
+
+/** Outer to inner: civilisation, society, organism. η sets the torus; `from` and `span` its ribbon; the tone its depth ramp. */
+const LOOPS = [
+  { eta: 0.25 * Math.PI, from: 0.55, span: 1.15 * Math.PI, tone: [0.03, 0.5] },
+  { eta: 0.34 * Math.PI, from: 2.6, span: 1.25 * Math.PI, tone: [0.05, 0.7] },
+  { eta: 0.42 * Math.PI, from: 4.4, span: 1.35 * Math.PI, tone: [0.08, 0.95] },
+];
+const CORE_TONE = [0.04, 0.28];
+/** Fibres per torus, and samples per fibre. */
+const FIBRES = 20;
+const SAMPLES = 96;
+/** World units per projected unit. */
+const SCALE = 0.4;
+/** Seconds for a fibre to cross its ribbon. */
+const CROSS = 48;
+/** Share of the ribbon over which a fibre is born and dissolves. */
+const EDGE = 0.16;
+/** The resting pose the owner set (2026-12-02). */
+const REST_YAW = 0.748;
+const REST_PITCH = 0.32;
+/** Extra tilt toward the viewer on top of the rotor's. */
+const LOOK = 0.59;
+/** The idle: a sway of yaw only, ±15° round the resting pose, once every 20 s, shaped as a smoothed triangle wave. */
+const SWAY_YAW = (15 * Math.PI) / 180;
+const SWAY_PERIOD = 20;
+const SWAY_SHARPNESS = 0.97;
+const sway = (t) => (SWAY_YAW * Math.asin(SWAY_SHARPNESS * Math.sin((TAU * t) / SWAY_PERIOD))) / Math.asin(SWAY_SHARPNESS);
+/** A fibre fainter than this is not counted in the figure's visible extent. */
+const SEEN = 0.12;
+/** Room round the visible extent, as a share of its larger side. */
+const MARGIN = 0.02;
+
+function fibre(eta, phi) {
+  const out = [];
+  const s = Math.sin(eta);
+  const c = Math.cos(eta);
+  for (let k = 0; k <= SAMPLES; k++) {
+    const t = (k / SAMPLES) * TAU;
+    const d = (1 - c * Math.sin(t)) / SCALE;
+    out.push([(s * Math.cos(t + phi)) / d, (c * Math.cos(t)) / d, (s * Math.sin(t + phi)) / d]);
+  }
+  return out;
+}
+
+/** Where fibre i sits at time t, as a share of its ribbon (0 at its birth edge). */
+const shareAt = (i, t) => (((i / FIBRES + t / CROSS) % 1) + 1) % 1;
+const envelope = (share) => smooth(Math.min(1, share / EDGE)) * smooth(Math.min(1, (1 - share) / EDGE));
+
+const ORIGIN = [0, 0, 0];
+const CORE = [
+  [SCALE, 0, 0],
+  [0, 0, SCALE],
+];
+const CORE_PTS = circle(ORIGIN, CORE[0], CORE[1], 144);
+
+function pose(yaw, look, t) {
+  const pitch = look + LOOK;
+  const bands = LOOPS.map((loop) =>
+    Array.from({ length: FIBRES }, (_, i) => {
+      const share = shareAt(i, t);
+      const pts = fibre(loop.eta, loop.from + loop.span * share);
+      const ring = circleThrough(pts[0], pts[SAMPLES / 3], pts[(2 * SAMPLES) / 3]);
+      return {
+        d: path(pts.map((p) => project(p, yaw, pitch))),
+        grad: planarGrad(ring.c, ring.u, ring.v, yaw, pitch),
+        opacity: envelope(share),
+      };
+    }),
+  );
+  return {
+    bands,
+    core: path(CORE_PTS.map((p) => project(p, yaw, pitch)), true),
+    coreGrad: planarGrad(ORIGIN, CORE[0], CORE[1], yaw, pitch),
+  };
+}
+
+/** The visible extent [x, y, width, height] over the sway's whole range and the fibres' whole flow. */
+function visibleFrame() {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  const pitch = REST_PITCH + LOOK;
+  for (let a = -1; a <= 1; a += 0.125) {
+    const yaw = REST_YAW + a * SWAY_YAW;
+    for (let s = 0; s < 6; s++) {
+      const t = (s / 6) * (CROSS / FIBRES);
+      for (const loop of LOOPS) {
+        for (let i = 0; i < FIBRES; i++) {
+          const share = shareAt(i, t);
+          if (envelope(share) < SEEN) continue;
+          for (const p of fibre(loop.eta, loop.from + loop.span * share)) {
+            const [x, y] = project(p, yaw, pitch);
+            x0 = Math.min(x0, x);
+            y0 = Math.min(y0, y);
+            x1 = Math.max(x1, x);
+            y1 = Math.max(y1, y);
+          }
+        }
+      }
+    }
+  }
+  const pad = Math.max(x1 - x0, y1 - y0) * MARGIN;
+  return [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad];
+}
+
+/* ------------------------------------------------------------------ rotor */
+/* Drag-to-rotate with inertia: on release the last velocity carries on and decays. Pitch is clamped so it never flips. */
+
+/** Radians per CSS pixel of drag. */
+const DRAG = 0.005;
+/** Velocity half-life after release, ms. */
+const HALF_LIFE = 260;
+const PITCH_MIN = -0.9;
+const PITCH_MAX = 0.9;
+/** Half-life of the shown pose easing toward its target, ms. */
+const EASE_MS = 150;
+const KEY_SPIN = 0.0025;
+const CLICK_SLOP = 5;
+
+const clampPitch = (p) => Math.min(PITCH_MAX, Math.max(PITCH_MIN, p));
+
+/** Advances by dt ms. Returns true while still coasting. */
+function step(r, dt) {
+  if (r.dragging) return true;
+  const decay = 0.5 ** (dt / HALF_LIFE);
+  r.yaw += r.vYaw * dt;
+  r.pitch = clampPitch(r.pitch + r.vPitch * dt);
+  r.vYaw = Math.abs(r.vYaw * decay) < 1e-6 ? 0 : r.vYaw * decay;
+  r.vPitch = Math.abs(r.vPitch * decay) < 1e-6 ? 0 : r.vPitch * decay;
+  return r.vYaw !== 0 || r.vPitch !== 0;
+}
+
+/* ------------------------------------------------------------------ stage */
+
+const NS = "http://www.w3.org/2000/svg";
+const make = (name, attrs) => {
+  const el = document.createElementNS(NS, name);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  return el;
+};
+
+function gradient(id, tone) {
+  const g = make("linearGradient", { id, gradientUnits: "userSpaceOnUse" });
+  g.append(
+    make("stop", { offset: 0, "stop-color": "currentColor", "stop-opacity": tone[0] }),
+    make("stop", { offset: 1, "stop-color": "currentColor", "stop-opacity": tone[1] }),
+  );
+  return g;
+}
+
+const setGrad = (el, g) => {
+  el.setAttribute("x1", f(g[0]));
+  el.setAttribute("y1", f(g[1]));
+  el.setAttribute("x2", f(g[2]));
+  el.setAttribute("y2", f(g[3]));
+};
+
+/** Line art in the text colour at one pixel, whatever the drawing's size. */
+const ink = (id) => ({ fill: "none", "stroke-width": 1, "vector-effect": "non-scaling-stroke", stroke: `url(#${id})` });
+
+function mount(host) {
+  const frame = visibleFrame();
+  const svg = make("svg", { viewBox: frame.map(f).join(" "), "aria-hidden": "true", "stroke-linecap": "round" });
+  const defs = make("defs", {});
+  const grads = [gradient("hopf-c", CORE_TONE)];
+  const core = make("path", ink("hopf-c"));
+  const fibres = [];
+  LOOPS.forEach((loop, j) => {
+    for (let i = 0; i < FIBRES; i++) {
+      const id = `hopf-${j}-${i}`;
+      grads.push(gradient(id, loop.tone));
+      fibres.push(make("path", ink(id)));
+    }
+  });
+  defs.append(...grads);
+  svg.append(defs, core, ...fibres);
+  host.append(svg);
+
+  const paint = (yaw, pitch, t) => {
+    const p = pose(yaw, pitch, t);
+    setGrad(grads[0], p.coreGrad);
+    core.setAttribute("d", p.core);
+    p.bands.flat().forEach((fb, i) => {
+      fibres[i].setAttribute("d", fb.d);
+      fibres[i].setAttribute("stroke-opacity", f(fb.opacity));
+      setGrad(grads[1 + i], fb.grad);
+    });
+  };
+
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const rotor = { yaw: REST_YAW, pitch: REST_PITCH, vYaw: 0, vPitch: 0, dragging: false, lastMove: 0 };
+  let shownYaw = REST_YAW;
+  let shownPitch = REST_PITCH;
+  let clock = 0;
+  let last = performance.now();
+  let raf = 0;
+  let resetting = false;
+  let pointer = null;
+
+  const update = (now) => {
+    const dt = Math.min(64, now - last);
+    last = now;
+    let moving = step(rotor, dt);
+    if (resetting) {
+      const k = 1 - 0.5 ** (dt / 110);
+      const turn = Math.atan2(Math.sin(REST_YAW - rotor.yaw), Math.cos(REST_YAW - rotor.yaw));
+      rotor.yaw += turn * k;
+      rotor.pitch += (REST_PITCH - rotor.pitch) * k;
+      resetting = Math.abs(turn) > 1e-3 || Math.abs(REST_PITCH - rotor.pitch) > 1e-3;
+      moving = true;
+    }
+    const k = 1 - 0.5 ** (dt / EASE_MS);
+    shownYaw += (rotor.yaw - shownYaw) * k;
+    shownPitch += (rotor.pitch - shownPitch) * k;
+    if (!reduced) clock += dt / 1000;
+    // The sway is added after the easing, so it runs exactly as given from the first frame.
+    paint(shownYaw + sway(clock), shownPitch, clock);
+    return moving || !reduced || Math.abs(rotor.yaw - shownYaw) > 1e-4 || Math.abs(rotor.pitch - shownPitch) > 1e-4;
+  };
+  const loop = (now) => {
+    raf = 0;
+    if (update(now) && !document.hidden) raf = requestAnimationFrame(loop);
+  };
+  const kick = () => {
+    if (raf || document.hidden) return;
+    last = performance.now();
+    raf = requestAnimationFrame(loop);
+  };
+
+  host.addEventListener("pointerdown", (e) => {
+    if (pointer || (e.pointerType === "mouse" && e.button !== 0)) return;
+    pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, touch: e.pointerType !== "mouse" };
+    host.setPointerCapture(e.pointerId);
+    resetting = false;
+    Object.assign(rotor, { dragging: true, vYaw: 0, vPitch: 0, lastMove: e.timeStamp });
+    kick();
+  });
+  host.addEventListener("pointermove", (e) => {
+    if (!pointer || e.pointerId !== pointer.id) return;
+    const dx = e.clientX - pointer.x;
+    const dy = pointer.touch ? 0 : e.clientY - pointer.y;
+    pointer.moved += Math.abs(dx) + Math.abs(dy);
+    if (pointer.moved > CLICK_SLOP) host.setAttribute("data-dragging", "");
+    const dYaw = dx * DRAG;
+    const dPitch = dy * DRAG;
+    rotor.yaw += dYaw;
+    rotor.pitch = clampPitch(rotor.pitch + dPitch);
+    const dt = Math.max(1, e.timeStamp - rotor.lastMove);
+    // Smooth the velocity over recent moves, so a jittery last event does not decide the throw.
+    rotor.vYaw = rotor.vYaw * 0.4 + (dYaw / dt) * 0.6;
+    rotor.vPitch = rotor.vPitch * 0.4 + (dPitch / dt) * 0.6;
+    rotor.lastMove = e.timeStamp;
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    kick();
+  });
+  const up = (e) => {
+    if (!pointer || e.pointerId !== pointer.id) return;
+    pointer = null;
+    host.removeAttribute("data-dragging");
+    rotor.dragging = false;
+    // A pause before letting go means no throw.
+    if (e.timeStamp - rotor.lastMove > 80) rotor.vYaw = rotor.vPitch = 0;
+    kick();
+  };
+  host.addEventListener("pointerup", up);
+  host.addEventListener("pointercancel", up);
+  host.addEventListener("dblclick", () => {
+    rotor.vYaw = rotor.vPitch = 0;
+    resetting = true;
+    kick();
+  });
+  host.addEventListener("keydown", (e) => {
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    rotor.vYaw += dir[0] * KEY_SPIN;
+    rotor.vPitch += dir[1] * KEY_SPIN * 0.5;
+    kick();
+  });
+  document.addEventListener("visibilitychange", kick);
+
+  paint(REST_YAW, REST_PITCH, 0);
+  kick();
+}
+
+const host = document.querySelector("[data-hopf]");
+if (host) mount(host);
