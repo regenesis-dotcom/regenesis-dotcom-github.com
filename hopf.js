@@ -11,9 +11,10 @@
  * Fibre over base (η, φ): z1 = e^{i(t+φ)} sin η, z2 = e^{it} cos η in S³ ⊂ C², projected stereographically
  * from (0, 0, 0, 1) to R³.
  *
- * Motion: it turns without end about the vertical, the way its fibres flow. A drag (mouse or touch, both axes)
- * turns it by hand; let go and the throw settles back into the turn while the tilt drifts home. Arrow keys push
- * it when focused. Reduced motion: still, but draggable.
+ * Motion: the figure holds its resting pose, the view the owner set, and the fibres flow through their ribbons
+ * without end; turning the whole would swing the ribbons round and change the eye's shape. A drag (mouse or
+ * touch, both axes) turns it by hand; let go and it coasts, then comes home to rest the short way round. Arrow
+ * keys push it when focused. Reduced motion: still, but draggable.
  */
 
 const TAU = Math.PI * 2;
@@ -116,8 +117,8 @@ const FIBRES = 20;
 const SAMPLES = 96;
 /** World units per projected unit. */
 const SCALE = 0.4;
-/** Seconds for a fibre to cross its ribbon. */
-const CROSS = 48;
+/** Seconds for a fibre to cross its ribbon: the figure's only idle motion, so brisker than the showcase's 48 s. */
+const CROSS = 24;
 /** Share of the ribbon over which a fibre is born and dissolves. */
 const EDGE = 0.16;
 /** The resting pose the owner set (2026-12-02). */
@@ -207,22 +208,16 @@ function visibleFrame() {
 
 /* ------------------------------------------------------------------ rotor */
 /*
- * Drag-to-rotate with inertia over an endless turn: on release the last velocity carries on and decays into the
- * turn, never to a standstill. Pitch is clamped so it never flips.
+ * Drag-to-rotate with inertia and a way home: on release the last velocity carries on and decays while the pose
+ * returns to rest. Pitch is clamped so it never flips.
  */
 
 /** Radians per CSS pixel of drag. */
 const DRAG = 0.005;
-/** Half-life of a throw's excess over the turn, ms. */
+/** Velocity half-life after release, ms. */
 const HALF_LIFE = 260;
-/**
- * The turn about the vertical, radians per ms: once round in 80 s. Negative, the way the fibres flow (on screen a
- * fibre at φ sits at φ − yaw, and the flow raises φ): turned the other way, at nearly the flow's rate, the two
- * cancelled and the fibres stood still while only the ribbons' edges crept.
- */
-const SPIN = -TAU / 80000;
-/** Half-life of the tilt's drift back to rest once let go, ms. */
-const TILT_HOME = 2000;
+/** Half-life of the pose's return to rest once let go, ms. */
+const HOME = 1200;
 const PITCH_MIN = -0.9;
 const PITCH_MAX = 0.9;
 /** Half-life of the shown pose easing toward its target, ms. */
@@ -232,15 +227,17 @@ const CLICK_SLOP = 5;
 
 const clampPitch = (p) => Math.min(PITCH_MAX, Math.max(PITCH_MIN, p));
 
-/** Advances by dt ms: the yaw velocity decays toward the turn `spin`, the pitch velocity to zero. */
-function step(r, dt, spin) {
+/** Advances by dt ms: the throw decays and the pose returns to rest, the yaw the short way round. */
+function step(r, dt) {
   if (r.dragging) return;
   const decay = 0.5 ** (dt / HALF_LIFE);
-  r.vYaw = spin + (r.vYaw - spin) * decay;
+  r.vYaw *= decay;
   r.vPitch *= decay;
   r.yaw += r.vYaw * dt;
   r.pitch = clampPitch(r.pitch + r.vPitch * dt);
-  r.pitch += (REST_PITCH - r.pitch) * (1 - 0.5 ** (dt / TILT_HOME));
+  const k = 1 - 0.5 ** (dt / HOME);
+  r.yaw += Math.atan2(Math.sin(REST_YAW - r.yaw), Math.cos(REST_YAW - r.yaw)) * k;
+  r.pitch += (REST_PITCH - r.pitch) * k;
 }
 
 /* ------------------------------------------------------------------ stage */
@@ -309,8 +306,7 @@ function mount(host) {
   };
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const spin = reduced ? 0 : SPIN;
-  const rotor = { yaw: REST_YAW, pitch: REST_PITCH, vYaw: spin, vPitch: 0, dragging: false, lastMove: 0 };
+  const rotor = { yaw: REST_YAW, pitch: REST_PITCH, vYaw: 0, vPitch: 0, dragging: false, lastMove: 0 };
   let shownYaw = REST_YAW;
   let shownPitch = REST_PITCH;
   let clock = 0;
@@ -321,7 +317,7 @@ function mount(host) {
   const update = (now) => {
     const dt = Math.min(64, now - last);
     last = now;
-    step(rotor, dt, spin);
+    step(rotor, dt);
     const k = 1 - 0.5 ** (dt / EASE_MS);
     shownYaw += (rotor.yaw - shownYaw) * k;
     shownPitch += (rotor.pitch - shownPitch) * k;
@@ -332,7 +328,7 @@ function mount(host) {
       !reduced ||
       rotor.dragging ||
       Math.abs(rotor.vYaw) + Math.abs(rotor.vPitch) > 1e-6 ||
-      Math.abs(REST_PITCH - rotor.pitch) > 1e-4 ||
+      Math.abs(REST_PITCH - rotor.pitch) + Math.abs(Math.sin(REST_YAW - rotor.yaw)) > 1e-4 ||
       Math.abs(rotor.yaw - shownYaw) + Math.abs(rotor.pitch - shownPitch) > 1e-4
     );
   };
