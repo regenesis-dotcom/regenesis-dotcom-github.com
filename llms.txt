@@ -1,23 +1,12 @@
 # Regenesis Capital
 
-> Research-led capital for the longevity economy, from company creation to public markets.
+> Research-led capital for the longevity economy.
 
-Regenesis Capital LLC is a Florida company. Its work runs across four divisions, one for each stage of a longevity
-company's life, with one research engine, Hyperion, under all of them:
+Regenesis Capital LLC, Florida.
 
-- Regenesis Studios: company creation in longevity.
-- Regenesis Ventures: early rounds, pre-seed to Series A.
-- Regenesis Advisory: later rounds, deal by deal.
-- Regenesis Asset Management: public markets, including the TIMX US longevity index. An ETF on the index is
-  intended and not yet listed.
+Divisions: Regenesis Ventures, Regenesis Studios, Regenesis Advisory, Regenesis Asset Management.
 
-The site was formerly at regenesisventures.com, which now redirects here.
-
-## Contact
-
-- Email: info@regenesis-capital.com
 - Website: https://regenesis-capital.com/
-
-## Notice
+- Contact: info@regenesis-capital.com
 
 Nothing on this site is an offer of securities or investment advice.
