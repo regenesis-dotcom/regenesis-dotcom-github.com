@@ -18,12 +18,14 @@
   --fg: #f4f4f2;
   /* 8.4:1 on black: secondary copy. */
   --muted: #a3a3a0;
+  /* 5.0:1 on black: fine print only. */
+  --faint: #7c7c78;
   --hair-strong: rgb(244 244 242 / 30%);
   --accent: #10b981;
   --gutter: clamp(1rem, 0.35rem + 2.8vw, 3.5rem);
   /* The top and bottom bands, and their inset from the viewport's edge. The bands grow on tall screens, where the
      figure, and the title with it, grows. */
-  --band: max(6.5rem, 9svh);
+  --band: max(8rem, 9svh);
   --inset: 1.75rem;
   --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
   color-scheme: dark;
@@ -150,6 +152,16 @@ footer a {
 footer a:hover {
   color: var(--accent);
   text-decoration-color: currentColor;
+}
+
+/* The entity and the no-offer notice: present, never competing with the line above. */
+footer small {
+  margin-top: 0.75rem;
+  max-width: 34rem;
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  color: var(--faint);
+  text-wrap: balance;
 }
 
 
